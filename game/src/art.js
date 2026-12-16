@@ -1,19 +1,143 @@
 // Parametric object art: one bold, readable drawer per shape family.
 // Origin is ground-centre; s is the object's height in pixels.
-const OUT = "rgba(43,45,66,.55)";
-function shape(ctx, fill, path) {
+// Every solid fill gets a soft vertical gradient (lit top, shaded base)
+// so objects read as rounded volumes instead of flat stickers, while the
+// dark outline keeps silhouettes crisp at thumbnail size.
+const OUT = "rgba(38,40,64,.62)";
+
+// Lighten (amt>0) or darken (amt<0) a #rrggbb colour.
+function shade(hex, amt) {
+  if (typeof hex !== "string" || hex[0] !== "#" || hex.length < 7) return hex;
+  const n = parseInt(hex.slice(1, 7), 16);
+  const cl = v => Math.max(0, Math.min(255, Math.round(v)));
+  const r = cl((n >> 16) + amt), g = cl((n >> 8 & 255) + amt), b = cl((n & 255) + amt);
+  return `rgb(${r},${g},${b})`;
+}
+// Vertical volume gradient across a shape's own bounding box.
+function volGrad(ctx, fill, y0, y1) {
+  if (typeof fill !== "string" || fill[0] !== "#" || y1 - y0 < 6) return fill;
+  const n = parseInt(fill.slice(1, 7), 16);
+  const lum = ((n >> 16) + (n >> 8 & 255) + (n & 255)) / 3;
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, shade(fill, 34));
+  g.addColorStop(.45, fill);
+  // near-white fills (snow, cream roofs) shade only gently, never grey
+  g.addColorStop(1, shade(fill, lum > 225 ? -14 : -30));
+  return g;
+}
+function shape(ctx, fill, path, y0, y1) {
   ctx.beginPath(); path(ctx);
-  ctx.fillStyle = fill; ctx.fill();
+  ctx.fillStyle = (y0 === undefined) ? fill : volGrad(ctx, fill, y0, y1);
+  ctx.fill();
   ctx.lineWidth = Math.max(2, ctx.__lw || 3); ctx.strokeStyle = OUT; ctx.stroke();
 }
-const circ = (ctx, x, y, r, fill) => shape(ctx, fill, c => c.arc(x, y, r, 0, 7));
-const ell = (ctx, x, y, rx, ry, fill) => shape(ctx, fill, c => c.ellipse(x, y, rx, ry, 0, 0, 7));
-const rect = (ctx, x, y, w, h, fill, r = 4) => shape(ctx, fill, c => c.roundRect(x, y, w, h, r));
-const tri = (ctx, x1, y1, x2, y2, x3, y3, fill) => shape(ctx, fill, c => { c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); });
-function stripes(ctx, x, y, w, h, color) {
-  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-  ctx.fillStyle = color;
-  for (let i = -2; i < 6; i++) { ctx.save(); ctx.translate(x + i * w / 3, y); ctx.rotate(.5); ctx.fillRect(0, -h, w / 6, h * 3); ctx.restore(); }
+const circ = (ctx, x, y, r, fill) => shape(ctx, fill, c => c.arc(x, y, r, 0, 7), y - r, y + r);
+const ell = (ctx, x, y, rx, ry, fill) => shape(ctx, fill, c => c.ellipse(x, y, rx, ry, 0, 0, 7), y - ry, y + ry);
+const rect = (ctx, x, y, w, h, fill, r = 4) => shape(ctx, fill, c => c.roundRect(x, y, w, h, r), y, y + h);
+const tri = (ctx, x1, y1, x2, y2, x3, y3, fill) =>
+  shape(ctx, fill, c => { c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineTo(x3, y3); c.closePath(); },
+    Math.min(y1, y2, y3), Math.max(y1, y2, y3));
+// Small glossy highlight, top-left of a rounded form.
+function gloss(ctx, x, y, rx, ry) {
+  ctx.save();
+  ctx.fillStyle = "rgba(255,255,255,.5)";
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, -.6, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+// Approximate silhouette of each drawer, used to clip the "stripe"
+// difference so the pattern is painted ON the object (thin pinstripes
+// following its form) instead of thick bars scribbled over it.
+function silhouette(ctx, drawer, s) {
+  ctx.beginPath();
+  switch (drawer) {
+    case "tree": // canopy blobs + trunk
+      ctx.arc(0, -s*.72, s*.34, 0, 7); ctx.arc(-s*.27, -s*.55, s*.24, 0, 7);
+      ctx.arc(s*.27, -s*.55, s*.24, 0, 7); ctx.rect(-s*.07, -s*.45, s*.14, s*.45); break;
+    case "pine":
+      ctx.moveTo(-s*.34, -s*.12); ctx.lineTo(0, -s*1.04); ctx.lineTo(s*.34, -s*.12); ctx.closePath(); break;
+    case "palm":
+      ctx.arc(s*.22, -s*.8, s*.42, 0, 7); ctx.rect(-s*.08, -s*.8, s*.34, s*.8); break;
+    case "house":
+      ctx.rect(-s*.38, -s*.55, s*.76, s*.55);
+      ctx.moveTo(-s*.48, -s*.5); ctx.lineTo(s*.48, -s*.5); ctx.lineTo(0, -s*.95); ctx.closePath(); break;
+    case "tower": case "lighthouse":
+      ctx.moveTo(-s*.34, 0); ctx.lineTo(-s*.2, -s*1.05); ctx.lineTo(s*.2, -s*1.05); ctx.lineTo(s*.34, 0); ctx.closePath(); break;
+    case "boat":
+      ctx.moveTo(-s*.46, -s*.2); ctx.lineTo(s*.46, -s*.2); ctx.lineTo(s*.32, 0); ctx.lineTo(-s*.32, 0); ctx.closePath();
+      ctx.moveTo(-s*.36, -s*.28); ctx.lineTo(0, -s*.95); ctx.lineTo(s*.44, -s*.28); ctx.closePath(); break;
+    case "balloon":
+      ctx.arc(0, -s*.68, s*.4, 0, 7); ctx.rect(-s*.15, -s*.2, s*.3, s*.2); break;
+    case "kite":
+      ctx.moveTo(0, -s*1.0); ctx.lineTo(s*.34, -s*.62); ctx.lineTo(0, -s*.24); ctx.lineTo(-s*.34, -s*.62); ctx.closePath(); break;
+    case "bird":
+      ctx.ellipse(0, -s*.42, s*.34, s*.38, 0, 0, 7); ctx.arc(0, -s*.82, s*.21, 0, 7); break;
+    case "fish":
+      ctx.ellipse(-s*.05, -s*.45, s*.44, s*.27, 0, 0, 7);
+      ctx.moveTo(s*.28, -s*.45); ctx.lineTo(s*.58, -s*.72); ctx.lineTo(s*.58, -s*.18); ctx.closePath(); break;
+    case "animal":
+      ctx.ellipse(0, -s*.34, s*.38, s*.32, 0, 0, 7); ctx.arc(-s*.3, -s*.68, s*.25, 0, 7); break;
+    case "bridge": // only the arch band, never the opening under it
+      ctx.moveTo(-s*.55, 0); ctx.quadraticCurveTo(0, -s*.62, s*.55, 0);
+      ctx.lineTo(s*.55, -s*.18); ctx.quadraticCurveTo(0, -s*.8, -s*.55, -s*.18); ctx.closePath(); break;
+    case "flower":
+      ctx.arc(0, -s*.78, s*.32, 0, 7); ctx.rect(-s*.06, -s*.62, s*.12, s*.62); break;
+    case "mushroom":
+      ctx.arc(0, -s*.42, s*.42, Math.PI, 0); ctx.closePath(); ctx.rect(-s*.13, -s*.45, s*.26, s*.45); break;
+    case "cloud":
+      ctx.arc(-s*.28, -s*.5, s*.26, 0, 7); ctx.arc(s*.28, -s*.5, s*.26, 0, 7); ctx.arc(0, -s*.68, s*.34, 0, 7); break;
+    case "tent":
+      ctx.moveTo(-s*.48, 0); ctx.lineTo(s*.48, 0); ctx.lineTo(0, -s*.78); ctx.closePath(); break;
+    case "umbrella":
+      ctx.arc(0, -s*.55, s*.48, Math.PI, 0); ctx.closePath(); ctx.rect(-s*.05, -s*.55, s*.1, s*.5); break;
+    case "lantern":
+      ctx.ellipse(0, -s*.58, s*.3, s*.36, 0, 0, 7); break;
+    case "igloo":
+      ctx.arc(0, 0, s*.5, Math.PI, 0); ctx.closePath(); break;
+    case "rainbow":
+      ctx.arc(0, 0, s*.6, Math.PI, 0); ctx.arc(0, 0, s*.18, 0, Math.PI, true); ctx.closePath(); break;
+    case "ferris":
+      ctx.arc(0, -s*.62, s*.46, 0, 7); break;
+    case "waterfall":
+      ctx.rect(-s*.46, -s*.98, s*.92, s*.98); break;
+    case "fence":
+      ctx.rect(-s*.52, -s*.76, s*1.04, s*.76); break;
+    case "cart":
+      ctx.rect(-s*.5, -s*1.0, s*1.0, s*.85); break;
+    case "flag":
+      ctx.moveTo(0, -s*1.02); ctx.lineTo(s*.54, -s*1.02); ctx.lineTo(s*.54, -s*.62); ctx.lineTo(0, -s*.62); ctx.closePath(); break;
+    case "cactus":
+      ctx.rect(-s*.36, -s*1.0, s*.72, s*1.0); break;
+    case "snowman":
+      ctx.arc(0, -s*.26, s*.3, 0, 7); ctx.arc(0, -s*.68, s*.21, 0, 7); break;
+    case "pumpkin":
+      ctx.ellipse(0, -s*.34, s*.42, s*.35, 0, 0, 7); break;
+    case "rock":
+      ctx.moveTo(-s*.44, 0); ctx.lineTo(-s*.3, -s*.52); ctx.lineTo(0, -s*.74); ctx.lineTo(s*.36, -s*.48); ctx.lineTo(s*.45, 0); ctx.closePath(); break;
+    case "bush":
+      ctx.arc(-s*.26, -s*.28, s*.27, 0, 7); ctx.arc(s*.26, -s*.28, s*.27, 0, 7); ctx.arc(0, -s*.46, s*.32, 0, 7); break;
+    case "star": case "sun": case "moon":
+      ctx.arc(0, -s*.55, s*.46, 0, 7); break;
+    default:
+      ctx.ellipse(0, -s*.5, s*.38, s*.5, 0, 0, 7);
+  }
+}
+function stripes(ctx, drawer, s, color) {
+  ctx.save();
+  silhouette(ctx, drawer, s);
+  ctx.clip();
+  ctx.translate(0, -s * .5);
+  ctx.rotate(.42);
+  // thin pinstripes with a hairline white companion: clearly a painted
+  // pattern, the object underneath stays fully readable
+  for (let i = -7; i <= 7; i++) {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = .88;
+    ctx.fillRect(i * s * .145, -s * .95, s * .062, s * 1.9);
+    ctx.fillStyle = "#ffffff";
+    ctx.globalAlpha = .55;
+    ctx.fillRect(i * s * .145 + s * .062, -s * .95, s * .022, s * 1.9);
+  }
   ctx.restore();
 }
 function eyes(ctx, x, y, d, r = 3.2) {
@@ -27,6 +151,16 @@ const DRAW = {
   tree(ctx, f, s) {
     rect(ctx, -s*.06, -s*.42, s*.12, s*.42, f.a, 5);
     circ(ctx, 0, -s*.72, s*.34, f.c); circ(ctx, -s*.27, -s*.55, s*.24, f.c); circ(ctx, s*.27, -s*.55, s*.24, f.c);
+    // shaded underside + lit crown give the canopy volume
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, -s*.72, s*.34, 0, 7); ctx.arc(-s*.27, -s*.55, s*.24, 0, 7); ctx.arc(s*.27, -s*.55, s*.24, 0, 7);
+    ctx.clip();
+    ctx.fillStyle = "rgba(0,60,20,.18)";
+    ctx.beginPath(); ctx.ellipse(0, -s*.38, s*.55, s*.2, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.28)";
+    ctx.beginPath(); ctx.ellipse(-s*.14, -s*.88, s*.24, s*.13, -.4, 0, 7); ctx.fill();
+    ctx.restore();
     for (const [dx, dy] of [[-.18,-.78],[.14,-.88],[.24,-.6],[-.3,-.58],[0,-.62]]) circ(ctx, dx*s, dy*s, s*.055, f.a === "#8a5a2b" ? "#ffd60a" : f.a);
   },
   pine(ctx, f, s) {
@@ -117,10 +251,10 @@ const DRAW = {
     shape(ctx, f.c, c => { c.moveTo(-s*.2, 0); c.lineTo(-s*.13, -s*.82); c.lineTo(s*.13, -s*.82); c.lineTo(s*.2, 0); c.closePath(); });
     ctx.save(); ctx.beginPath(); ctx.moveTo(-s*.2, 0); ctx.lineTo(-s*.13, -s*.82); ctx.lineTo(s*.13, -s*.82); ctx.lineTo(s*.2, 0); ctx.closePath(); ctx.clip();
     ctx.fillStyle = f.a; ctx.fillRect(-s*.22, -s*.66, s*.44, s*.17); ctx.fillRect(-s*.22, -s*.32, s*.44, s*.17); ctx.restore();
-    ctx.fillStyle = "rgba(255,214,10,.38)";
+    ctx.fillStyle = "rgba(255,214,10,.16)";
     for (const dir of [-1, 1]) {
       ctx.beginPath();
-      ctx.moveTo(dir * s*.08, -s*.92); ctx.lineTo(dir * s*.64, -s*1.08); ctx.lineTo(dir * s*.64, -s*.72);
+      ctx.moveTo(dir * s*.08, -s*.92); ctx.lineTo(dir * s*.52, -s*1.04); ctx.lineTo(dir * s*.52, -s*.76);
       ctx.closePath(); ctx.fill();
     }
     rect(ctx, -s*.14, -s*1.0, s*.28, s*.2, "#ffd60a", 4);
@@ -136,7 +270,16 @@ const DRAW = {
     circ(ctx, 0, -s*.84, s*.05, f.a);
   },
   boat(ctx, f, s) {
-    shape(ctx, f.c, c => { c.moveTo(-s*.46, -s*.22); c.lineTo(s*.46, -s*.22); c.lineTo(s*.32, 0); c.lineTo(-s*.32, 0); c.closePath(); });
+    shape(ctx, f.c, c => { c.moveTo(-s*.46, -s*.22); c.lineTo(s*.46, -s*.22); c.lineTo(s*.32, 0); c.lineTo(-s*.32, 0); c.closePath(); },
+      -s*.22, 0);
+    // hull waterline stripe + portholes
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-s*.46, -s*.22); ctx.lineTo(s*.46, -s*.22); ctx.lineTo(s*.32, 0); ctx.lineTo(-s*.32, 0); ctx.closePath();
+    ctx.clip();
+    ctx.fillStyle = f.a; ctx.fillRect(-s*.48, -s*.13, s*.96, s*.055);
+    ctx.restore();
+    for (const dx of [-.22, 0, .22]) circ(ctx, dx*s, -s*.17, s*.032, "#caf0f8");
     rect(ctx, -s*.03, -s*.95, s*.06, s*.75, "#8a5a2b", 3);
     tri(ctx, s*.04, -s*.92, s*.04, -s*.3, s*.42, -s*.3, f.a);
     tri(ctx, -s*.04, -s*.82, -s*.04, -s*.3, -s*.34, -s*.3, f.a === "#111111" ? "#ffffff" : "#ffffff");
@@ -145,7 +288,16 @@ const DRAW = {
   balloon(ctx, f, s) {
     circ(ctx, 0, -s*.68, s*.4, f.c);
     ctx.save(); ctx.beginPath(); ctx.arc(0, -s*.68, s*.4, 0, 7); ctx.clip();
-    ctx.fillStyle = f.a; ctx.fillRect(-s*.13, -s*1.1, s*.26, s*.85); ctx.restore();
+    ctx.fillStyle = f.a; ctx.fillRect(-s*.13, -s*1.1, s*.26, s*.85);
+    // gore seams + shaded rim + gloss: a round envelope, not a disc
+    ctx.strokeStyle = "rgba(43,45,66,.35)"; ctx.lineWidth = Math.max(2, s*.022);
+    for (const dx of [-.27, -.13, .13, .27]) {
+      ctx.beginPath(); ctx.ellipse(dx*s, -s*.68, s*.13, s*.4, 0, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(43,45,66,.14)";
+    ctx.beginPath(); ctx.ellipse(s*.3, -s*.62, s*.16, s*.38, 0, 0, 7); ctx.fill();
+    ctx.restore();
+    gloss(ctx, -s*.18, -s*.88, s*.11, s*.06);
     ctx.strokeStyle = "#8a5a2b"; ctx.lineWidth = 2.6;
     ctx.beginPath(); ctx.moveTo(-s*.2, -s*.36); ctx.lineTo(-s*.13, -s*.16); ctx.moveTo(s*.2, -s*.36); ctx.lineTo(s*.13, -s*.16); ctx.stroke();
     rect(ctx, -s*.15, -s*.18, s*.3, s*.18, "#bc6c25", 4);
@@ -174,13 +326,24 @@ const DRAW = {
     ctx.beginPath(); ctx.moveTo(-s*.1, -s*.08); ctx.lineTo(-s*.1, 0); ctx.moveTo(s*.1, -s*.08); ctx.lineTo(s*.1, 0); ctx.stroke();
   },
   fish(ctx, f, s) {
-    ell(ctx, -s*.05, -s*.45, s*.42, s*.26, f.c);
     tri(ctx, s*.3, -s*.45, s*.58, -s*.72, s*.58, -s*.18, f.a);
     tri(ctx, -s*.05, -s*.68, s*.14, -s*.68, s*.02, -s*.86, f.a);
+    ell(ctx, -s*.05, -s*.45, s*.42, s*.26, f.c);
+    // scale arcs + pale belly + gloss, clipped to the body
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(-s*.05, -s*.45, s*.42, s*.26, 0, 0, 7); ctx.clip();
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    ctx.beginPath(); ctx.ellipse(-s*.08, -s*.24, s*.36, s*.13, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = "rgba(43,45,66,.3)"; ctx.lineWidth = Math.max(2, s*.026);
+    for (const dx of [-.16, .0, .16]) {
+      ctx.beginPath(); ctx.arc(dx*s, -s*.45, s*.13, -1.15, 1.15); ctx.stroke();
+    }
+    ctx.restore();
     circ(ctx, -s*.28, -s*.52, s*.055, "#22223b");
-    ctx.strokeStyle = f.a; ctx.lineWidth = s*.05;
-    ctx.beginPath(); ctx.arc(s*.05, -s*.45, s*.16, -1.1, 1.1); ctx.stroke();
-    circ(ctx, -s*.42, -s*.78, s*.05, "#caf0f8"); circ(ctx, -s*.34, -s*.92, s*.035, "#caf0f8");
+    circ(ctx, -s*.3, -s*.55, s*.02, "#ffffff");
+    ctx.strokeStyle = "rgba(43,45,66,.5)"; ctx.lineWidth = s*.04; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(-s*.36, -s*.42, s*.07, .4, 2.2); ctx.stroke();
+    circ(ctx, -s*.44, -s*.76, s*.045, "#e8fbff"); circ(ctx, -s*.36, -s*.9, s*.032, "#e8fbff");
   },
   animal(ctx, f, s) {
     ell(ctx, 0, -s*.34, s*.36, s*.3, f.c);
@@ -319,19 +482,33 @@ const DRAW = {
   },
 };
 
+// Harmonious accent paired with each recolour alt, so a recoloured
+// hero (e.g. blue pagoda) gets clean cream roofs instead of clashing
+// with its original accent.
+const ALT_PAIR = {
+  "#e63946": "#fff3b0", "#4361ee": "#ffffff", "#06d6a0": "#ffffff",
+  "#ff006e": "#fff0f6", "#ffb703": "#8a5a2b", "#8338ec": "#ffc8dd",
+  "#00b4d8": "#ffffff",
+};
+
 export function drawObject(ctx, fam, x, y, s, opts = {}) {
   ctx.save();
   ctx.translate(x, y);
   if (opts.flip) ctx.scale(-1, 1);
-  ctx.__lw = Math.max(2.4, s * .028);
-  // soft ground shadow (not for sky objects)
+  ctx.__lw = Math.max(2.4, s * .03) * (opts.hero ? 1.25 : 1);
+  // layered soft ground shadow: wide faint halo + darker contact core
+  // (not for sky objects, which get no ground shadow at all)
   if (!opts.noShadow) {
-    ctx.fillStyle = "rgba(43,45,66,.16)";
-    ctx.beginPath(); ctx.ellipse(0, 2, s * .34, s * .07, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(43,45,66,.13)";
+    ctx.beginPath(); ctx.ellipse(0, 3, s * .42, s * .085, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(43,45,66,.2)";
+    ctx.beginPath(); ctx.ellipse(0, 2, s * .3, s * .058, 0, 0, 7); ctx.fill();
   }
-  const f = opts.alt ? { ...fam, c: opts.alt, a: fam.a } : fam;
+  const f = opts.alt
+    ? { ...fam, c: opts.alt, a: ALT_PAIR[opts.alt] || fam.a }
+    : fam;
   (DRAW[fam.drawer] || DRAW.tree)(ctx, f, s);
-  if (opts.stripe) stripes(ctx, -s*.42, -s*.95, s*.84, s*.95, opts.stripe);
+  if (opts.stripe) stripes(ctx, fam.drawer, s, opts.stripe);
   if (opts.hat) {
     tri(ctx, -s*.2, -s*.92, s*.2, -s*.92, 0, -s*1.28, opts.hat);
     circ(ctx, 0, -s*1.28, s*.06, "#ffffff");
@@ -339,30 +516,60 @@ export function drawObject(ctx, fam, x, y, s, opts = {}) {
   ctx.restore();
 }
 
-// Layered bright backdrop inside a panel: sky, sun, far layer, ground.
+// Layered bright backdrop inside a panel: gradient sky, glowing sun,
+// shaded clouds, a far layer per world, textured ground with a natural
+// wavy horizon (no straight accent rule across the picture).
+// Water worlds get a real blue sea band (y .44h-.66h) so fish and boats
+// sit in water, with a foamy shoreline where the sand begins.
 export function drawBackdrop(ctx, world, x, y, w, h, rng) {
+  const u = Math.min(1, h / 438); // scale details down for menu cards/stamps
   const sky = ctx.createLinearGradient(0, y, 0, y + h);
-  sky.addColorStop(0, world.sky[0]); sky.addColorStop(1, world.sky[1]);
+  sky.addColorStop(0, world.sky[0]);
+  sky.addColorStop(.55, shade(world.sky[0], 26));
+  sky.addColorStop(1, world.sky[1]);
   ctx.fillStyle = sky; ctx.fillRect(x, y, w, h);
-  // sun with rays, top corner
-  const sx = x + w * .86, sy = y + h * .16;
-  ctx.strokeStyle = "rgba(255,183,3,.85)"; ctx.lineWidth = 6; ctx.lineCap = "round";
+  // sun with glow + rays, top corner (shrinks on small cards so its
+  // face never crops into a stray dot at the card edge)
+  const sx = x + w * (h > 200 ? .885 : .83), sy = y + h * .135, sr = 36 * u + 6;
+  const glow = ctx.createRadialGradient(sx, sy, sr * .4, sx, sy, sr * 2.6);
+  glow.addColorStop(0, "rgba(255,214,10,.55)"); glow.addColorStop(1, "rgba(255,214,10,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(sx, sy, sr * 2.6, 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(255,183,3,.9)"; ctx.lineWidth = Math.max(3, 6 * u); ctx.lineCap = "round";
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * Math.PI * 2 + .4;
     ctx.beginPath();
-    ctx.moveTo(sx + Math.cos(a) * 44, sy + Math.sin(a) * 44);
-    ctx.lineTo(sx + Math.cos(a) * 60, sy + Math.sin(a) * 60); ctx.stroke();
+    ctx.moveTo(sx + Math.cos(a) * sr * 1.18, sy + Math.sin(a) * sr * 1.18);
+    ctx.lineTo(sx + Math.cos(a) * sr * 1.58, sy + Math.sin(a) * sr * 1.58); ctx.stroke();
   }
-  circ(ctx, sx, sy, 38, "#ffd60a");
-  eyes(ctx, sx, sy - 4, 11, 3.6);
-  // clouds
-  for (const [cx, cy, cs] of [[.16, .14, 34], [.45, .1, 26], [.66, .2, 30]]) {
-    ctx.fillStyle = "rgba(255,255,255,.95)";
-    ctx.beginPath();
-    ctx.arc(x + w*cx, y + h*cy, cs, 0, 7);
-    ctx.arc(x + w*cx + cs, y + h*cy + 6, cs*.75, 0, 7);
-    ctx.arc(x + w*cx - cs, y + h*cy + 7, cs*.7, 0, 7);
-    ctx.fill();
+  circ(ctx, sx, sy, sr, "#ffd60a");
+  if (h > 200) {
+    eyes(ctx, sx, sy - sr * .1, sr * .3, Math.max(2.4, sr * .095));
+    ctx.fillStyle = "rgba(255,143,171,.75)";
+    ctx.beginPath(); ctx.arc(sx - sr * .52, sy + sr * .28, sr * .16, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx + sr * .52, sy + sr * .28, sr * .16, 0, 7); ctx.fill();
+  }
+  // distant birds: two tiny wing arcs, pure depth cue
+  if (h > 200) {
+    ctx.strokeStyle = "rgba(38,40,64,.45)"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    for (const [bx, by, bs] of [[.3, .2, 11], [.38, .16, 8], [.58, .24, 9]]) {
+      ctx.beginPath();
+      ctx.arc(x + w*bx - bs, y + h*by, bs, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(x + w*bx + bs, y + h*by, bs, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
+  }
+  // layered clouds: shaded underside first, bright puffs on top
+  for (const [cx, cy, cs0] of [[.16, .14, 34], [.45, .1, 26], [.66, .2, 30]]) {
+    const cs = cs0 * u + 5;
+    for (const [dy, col] of [[cs * .22, "rgba(160,190,220,.5)"], [0, "rgba(255,255,255,.96)"]]) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(x + w*cx, y + h*cy + dy, cs, 0, 7);
+      ctx.arc(x + w*cx + cs, y + h*cy + dy + 6 * u, cs*.75, 0, 7);
+      ctx.arc(x + w*cx - cs, y + h*cy + dy + 7 * u, cs*.7, 0, 7);
+      ctx.fill();
+    }
   }
   const horizon = y + h * .62;
   ctx.fillStyle = world.hill;
@@ -386,12 +593,30 @@ export function drawBackdrop(ctx, world, x, y, w, h, rng) {
       bx += bw + 8;
     }
   } else if (B === "waves") {
-    ctx.fillStyle = world.hill; ctx.fillRect(x, horizon - h*.16, w, h*.2);
-    ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.lineWidth = 5; ctx.lineCap = "round";
-    for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) {
-      const wx = x + 30 + i * w/6 + (r % 2) * 26, wy = horizon - h*.12 + r * 26;
-      ctx.beginPath(); ctx.arc(wx, wy, 17, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    // real sea: deep-to-shallow blue gradient band, sparkle + wave
+    // crests, foam scallops along the shoreline at the ground edge
+    const seaTop = y + h * .44, seaBot = y + h * .675;
+    const sea = ctx.createLinearGradient(0, seaTop, 0, seaBot);
+    sea.addColorStop(0, "#4fd8f2"); sea.addColorStop(.55, "#19b6dd"); sea.addColorStop(1, "#7fe7f5");
+    ctx.fillStyle = sea; ctx.fillRect(x, seaTop, w, seaBot - seaTop);
+    ctx.fillStyle = "rgba(255,255,255,.5)";
+    for (let i = 0; i < 26; i++) {
+      const dx = x + ((i * 173) % Math.max(1, w - 20)) + 10;
+      const dy = seaTop + 8 + ((i * 47) % Math.max(1, seaBot - seaTop - 18));
+      ctx.beginPath(); ctx.ellipse(dx, dy, 9 * u + 3, 2.6, 0, 0, 7); ctx.fill();
     }
+    ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.lineWidth = Math.max(3, 5 * u); ctx.lineCap = "round";
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) {
+      const wx = x + 30 + i * w/6 + (r % 2) * 26, wy = seaTop + h * .045 + r * h * .062;
+      ctx.beginPath(); ctx.arc(wx, wy, 17 * u + 4, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+    }
+    // distant headland silhouettes on the sea horizon
+    ctx.fillStyle = "rgba(21,120,160,.4)";
+    ctx.beginPath();
+    ctx.moveTo(x, seaTop + 2);
+    ctx.quadraticCurveTo(x + w * .14, seaTop - h * .05, x + w * .3, seaTop + 2);
+    ctx.quadraticCurveTo(x + w * .72, seaTop - h * .04, x + w * .88, seaTop + 2);
+    ctx.lineTo(x + w, seaTop + 2); ctx.closePath(); ctx.fill();
   } else if (B === "forest") {
     for (let i = 0; i < 9; i++) {
       const tx = x + w * (i / 8) + (rng() - .5) * 22, th = h * (.3 + rng() * .16);
@@ -412,36 +637,107 @@ export function drawBackdrop(ctx, world, x, y, w, h, rng) {
       ctx.fillStyle = "rgba(255,255,255,.92)";
       ctx.beginPath(); ctx.arc(cx, cy, 42, 0, 7); ctx.arc(cx + 40, cy + 8, 32, 0, 7); ctx.arc(cx - 40, cy + 9, 30, 0, 7); ctx.fill();
     }
-  } else { // hills / dunes
-    ctx.beginPath(); ctx.moveTo(x, horizon + 10);
-    for (let i = 0; i <= 4; i++)
-      ctx.quadraticCurveTo(x + w*(i/4 + .06), horizon - h*(.16 + (i % 2) * .13), x + w*((i + 1)/4), horizon + 6);
-    ctx.lineTo(x + w, horizon + 14); ctx.lineTo(x, horizon + 14); ctx.closePath();
-    ctx.fillStyle = world.hill; ctx.fill();
+  } else { // hills / dunes: two rolling layers, far one paler
+    for (const [lift, col] of [[.1, shade(world.hill, 42)], [0, world.hill]]) {
+      ctx.beginPath(); ctx.moveTo(x, horizon + 10);
+      for (let i = 0; i <= 4; i++)
+        ctx.quadraticCurveTo(x + w*(i/4 + .06), horizon - h*(.16 + lift + (i % 2) * .13), x + w*((i + 1)/4), horizon + 6 - lift * h * .4);
+      ctx.lineTo(x + w, horizon + 14); ctx.lineTo(x, horizon + 14); ctx.closePath();
+      ctx.fillStyle = col; ctx.fill();
+    }
+    if (B === "dunes") { // wind ripples on the sand hills
+      ctx.strokeStyle = "rgba(160,90,20,.35)"; ctx.lineWidth = Math.max(2, 3.4 * u); ctx.lineCap = "round";
+      for (let i = 0; i < 5; i++) {
+        const ry = horizon - h * (.05 + i * .045);
+        ctx.beginPath();
+        ctx.moveTo(x + w * (.06 + (i % 2) * .12), ry);
+        ctx.quadraticCurveTo(x + w * .5, ry - h * .035, x + w * (.94 - (i % 2) * .1), ry);
+        ctx.stroke();
+      }
+    }
   }
-  // ground band with dotted pattern
+  // ground: wavy natural horizon edge (foam line on water worlds,
+  // soft shaded lip elsewhere), gradient fill, speckled texture with
+  // tiny tufts/pebbles so the foreground never reads as a flat slab
   const gy = y + h * .66;
-  ctx.fillStyle = world.ground; ctx.fillRect(x, gy, w, y + h - gy);
-  ctx.fillStyle = "rgba(255,255,255,.55)";
-  for (let i = 0; i < 46; i++) {
+  const waveAmp = Math.max(2.5, h * .012);
+  ctx.beginPath();
+  ctx.moveTo(x, gy + waveAmp);
+  for (let i = 0; i < 6; i++)
+    ctx.quadraticCurveTo(
+      x + w * (i / 6 + 1 / 12), gy - waveAmp * (i % 2 ? .4 : 1.4),
+      x + w * ((i + 1) / 6), gy + waveAmp * .6);
+  ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath();
+  const gg = ctx.createLinearGradient(0, gy, 0, y + h);
+  gg.addColorStop(0, shade(world.ground, 16));
+  gg.addColorStop(1, shade(world.ground, -26));
+  ctx.fillStyle = gg; ctx.fill();
+  ctx.save();
+  ctx.clip();
+  // soft mown stripes / sand bands for depth
+  ctx.fillStyle = "rgba(255,255,255,.16)";
+  for (let i = 0; i < 4; i++) ctx.fillRect(x, gy + (y + h - gy) * (i / 4), w, (y + h - gy) / 8);
+  for (let i = 0; i < 52; i++) {
     const dx = x + ((i * 137) % Math.max(1, w - 16)) + 8;
-    const dy = gy + 12 + ((i * 61) % Math.max(1, h * .3));
-    ctx.beginPath(); ctx.arc(dx, dy, 4.5, 0, 7); ctx.fill();
+    const dy = gy + 10 + ((i * 61) % Math.max(1, h * .3));
+    ctx.fillStyle = i % 3 ? "rgba(255,255,255,.5)" : "rgba(120,80,20,.22)";
+    ctx.beginPath(); ctx.arc(dx, dy, (3.4 + (i % 3)) * u + 1, 0, 7); ctx.fill();
   }
-  ctx.fillStyle = world.accent; ctx.fillRect(x, gy, w, 6);
+  // grass tufts (land) / shells (beach): three little strokes each
+  ctx.lineCap = "round";
+  for (let i = 0; i < 16; i++) {
+    const dx = x + ((i * 211) % Math.max(1, w - 24)) + 12;
+    const dy = gy + 16 + ((i * 83) % Math.max(1, h * .28));
+    const th = (9 + (i % 3) * 3) * u + 3;
+    ctx.strokeStyle = B === "waves" ? "rgba(230,140,90,.65)" : "rgba(30,130,60,.55)";
+    ctx.lineWidth = Math.max(2, 2.6 * u);
+    for (const lean of [-.45, 0, .45]) {
+      ctx.beginPath(); ctx.moveTo(dx, dy);
+      ctx.quadraticCurveTo(dx + lean * th * .6, dy - th * .6, dx + lean * th, dy - th);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // horizon lip: foam scallops on water worlds, shaded edge elsewhere
+  ctx.strokeStyle = B === "waves" ? "rgba(255,255,255,.95)" : "rgba(90,60,20,.28)";
+  ctx.lineWidth = Math.max(3, 5 * u); ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const cx0 = x + w * (i / 12), cx1 = x + w * ((i + 1) / 12);
+    ctx.moveTo(cx0, gy + waveAmp * .8);
+    ctx.quadraticCurveTo((cx0 + cx1) / 2, gy - waveAmp * 1.5, cx1, gy + waveAmp * .8);
+  }
+  ctx.stroke();
 }
 
-// Golden hero plinth: the landmark stands on a glowing dais.
-export function drawPlinth(ctx, x, y, s) {
-  const g = ctx.createRadialGradient(x, y - s*.4, 10, x, y - s*.4, s*.95);
-  g.addColorStop(0, "rgba(255,214,10,.5)"); g.addColorStop(1, "rgba(255,214,10,0)");
+// Golden hero plinth: the landmark stands on a glowing dais. Kept
+// narrower than the front row's inner objects so nothing overlaps it.
+// Water heroes (ships) float on a little lagoon inside the dais.
+export function drawPlinth(ctx, x, y, s, water = false) {
+  const g = ctx.createRadialGradient(x, y - s*.42, 10, x, y - s*.42, s*.92);
+  g.addColorStop(0, "rgba(255,214,10,.45)"); g.addColorStop(1, "rgba(255,214,10,0)");
   ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(x, y - s*.4, s*.95, 0, 7); ctx.fill();
-  ell(ctx, x, y + 4, s*.52, s*.13, "#ffb703");
-  ell(ctx, x, y - 2, s*.44, s*.105, "#ffd60a");
-  ctx.fillStyle = "#ffffff";
-  for (let i = 0; i < 7; i++) {
-    const a = Math.PI + i / 6 * Math.PI;
-    ctx.beginPath(); ctx.arc(x + Math.cos(a)*s*.5, y + Math.sin(a)*s*.11, 4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y - s*.42, s*.92, 0, 7); ctx.fill();
+  ell(ctx, x, y + 5, s*.4, s*.1, "#f59e0b");
+  ell(ctx, x, y, s*.345, s*.082, "#ffd60a");
+  if (water) {
+    ell(ctx, x, y - 1, s*.3, s*.066, "#19b6dd");
+    ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    for (const dx of [-.18, .02, .2]) {
+      ctx.beginPath(); ctx.arc(x + dx * s, y + 1, s * .045, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    }
+  }
+  // gems around the rim
+  const gemCols = ["#ef476f", "#06d6a0", "#4361ee", "#ff8fab", "#06d6a0", "#ef476f"];
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI * (1.08 + i / 6 * .84);
+    ctx.fillStyle = gemCols[i];
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(a)*s*.375, y + 3 + Math.sin(a)*s*.088, Math.max(3, s*.02), 0, 7);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.8)";
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(a)*s*.375 - 1.5, y + 1.5 + Math.sin(a)*s*.088, Math.max(1.2, s*.007), 0, 7);
+    ctx.fill();
   }
 }

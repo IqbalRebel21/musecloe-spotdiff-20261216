@@ -16,18 +16,44 @@ export function mulberry32(seed) {
 const ALT_COLORS = ["#e63946", "#4361ee", "#06d6a0", "#ff006e", "#ffb703", "#8338ec", "#00b4d8"];
 
 // Layout slots inside one panel (fractions of panel w/h). Big objects,
-// generous spacing: three sky slots for flying things, a back row, a front
-// row, and the hero clear in the middle. Nothing tiny, no clutter.
+// generous spacing, and strict zones so every family sits where it
+// belongs: flying things in the sky, fish/boats in the sea band of
+// water worlds, everything else on the ground. Front-row slots keep a
+// clear gap from the hero plinth (centre .5, half-width ~.135 of the
+// panel) and from the panel edges, so no object is cropped or covers
+// the plinth. Nothing tiny, no clutter.
 const SLOTS = [
-  { fx: .15, fy: .44, s: 92, sky: true }, { fx: .50, fy: .32, s: 82, sky: true },
-  { fx: .79, fy: .44, s: 92, sky: true },
-  { fx: .12, fy: .73, s: 88 }, { fx: .30, fy: .71, s: 84 },
-  { fx: .70, fy: .71, s: 84 }, { fx: .88, fy: .73, s: 88 },
-  { fx: .20, fy: .96, s: 116 }, { fx: .38, fy: .98, s: 100 },
-  { fx: .62, fy: .98, s: 100 }, { fx: .80, fy: .96, s: 116 },
+  { fx: .15, fy: .44, s: 88, zone: "sky" }, { fx: .50, fy: .27, s: 76, zone: "sky" },
+  { fx: .85, fy: .44, s: 88, zone: "sky" },
+  // back row: outer slots double as water slots on sea worlds
+  { fx: .125, fy: .72, s: 84, zone: "back", waterOk: true },
+  { fx: .30, fy: .70, s: 80, zone: "back" },
+  { fx: .70, fy: .70, s: 80, zone: "back" },
+  { fx: .875, fy: .72, s: 84, zone: "back", waterOk: true },
+  // front row, clear of the plinth on both sides
+  { fx: .11, fy: .97, s: 96, zone: "front" }, { fx: .265, fy: .985, s: 88, zone: "front" },
+  { fx: .735, fy: .985, s: 88, zone: "front" }, { fx: .89, fy: .97, s: 96, zone: "front" },
 ];
-export const HERO_SLOT = { fx: .50, fy: .90, s: 212 };
-const FLYING = ["bird", "kite", "balloon", "cloud", "star", "flag"];
+export const HERO_SLOT = { fx: .50, fy: .895, s: 200 };
+// Zone membership by drawer. Lanterns hang in the sky; flags stand on
+// poles on the ground; only fish and boats may enter the sea.
+const FLYING = ["bird", "kite", "balloon", "cloud", "star", "lantern"];
+const WATER = ["fish", "boat"];
+// Half-width of each drawer as a fraction of its height s, used to
+// clamp objects fully inside the panel.
+const HALF_W = {
+  tree: .52, pine: .36, palm: .72, cactus: .37, mushroom: .44, flower: .34,
+  bush: .54, rock: .46, house: .5, tower: .54, lighthouse: .66, tent: .5,
+  boat: .48, balloon: .42, kite: .36, cloud: .52, bird: .45, fish: .6,
+  animal: .58, lantern: .32, umbrella: .5, flag: .56, cart: .52,
+  snowman: .52, igloo: .52, pumpkin: .44, bridge: .57, waterfall: .52,
+  rainbow: .68, ferris: .54, fence: .54, sun: .52, moon: .5, star: .48,
+};
+const PANEL_W = 588; // inner panel width the fractions refer to
+function clampFx(fx, fam, s) {
+  const half = (HALF_W[fam.drawer] || .5) * s / PANEL_W;
+  return Math.max(half + .012, Math.min(1 - half - .012, fx));
+}
 
 export function makeScene(worldIdx, sceneIdx, mode, seedOverride) {
   const world = WORLDS[worldIdx % WORLDS.length];
@@ -36,20 +62,44 @@ export function makeScene(worldIdx, sceneIdx, mode, seedOverride) {
   const pool = FAMILIES.filter(f => world.pool.includes(f.drawer));
   const shuffled = [...pool].sort(() => rng() - .5);
   const flying = shuffled.filter(f => FLYING.includes(f.drawer));
-  const grounded = shuffled.filter(f => !FLYING.includes(f.drawer));
+  const waterFams = shuffled.filter(f => WATER.includes(f.drawer));
+  // Land families only: fish/boats never stand on sand or grass.
+  const grounded = shuffled.filter(f => !FLYING.includes(f.drawer) && !WATER.includes(f.drawer));
   const fallbackBirds = FAMILIES.filter(f => f.drawer === "bird").sort(() => rng() - .5);
-  let fi = 0, gi = 0;
+  // On sea worlds the two outer back slots become water slots: one boat
+  // and one fish when both exist, so the sea always reads as a sea.
+  const waterPick = [];
+  if (world.back === "waves" && waterFams.length) {
+    const boat = waterFams.find(f => f.drawer === "boat");
+    const fish = waterFams.find(f => f.drawer === "fish");
+    if (boat) waterPick.push(boat);
+    if (fish) waterPick.push(fish);
+    for (const f of waterFams) if (waterPick.length < 2 && !waterPick.includes(f)) waterPick.push(f);
+  }
+  let fi = 0, gi = 0, wi = 0;
   const objects = SLOTS.map((slot, i) => {
-    const fam = slot.sky
-      ? (flying[fi++] || fallbackBirds[fi % fallbackBirds.length])
-      : (grounded[gi++] || shuffled[gi % shuffled.length]);
-    return {
-      id: i, fam, sky: !!slot.sky,
-      fx: slot.fx + (rng() - .5) * .02,
-      fy: fam.drawer === "fish" ? .58 : slot.fy,
-      s: slot.s * (mode.big ? 1.18 : mode.small ? .82 : 1),
-      flip: rng() < .3,
-    };
+    let fam, zone = slot.zone, fy = slot.fy, sMul = 1;
+    if (slot.zone === "sky") {
+      fam = flying[fi++] || fallbackBirds[fi % fallbackBirds.length];
+    } else if (slot.waterOk && wi < waterPick.length) {
+      fam = waterPick[wi++];
+      zone = "water";
+      // fish swim mid-sea, boats float with the hull on the waterline
+      fy = fam.drawer === "fish" ? .595 : .652;
+      sMul = fam.drawer === "boat" ? 1.1 : 1.0;
+    } else {
+      fam = grounded[gi++] || shuffled[gi % shuffled.length];
+      if (WATER.includes(fam.drawer)) fam = grounded[0] || fam; // never on land
+      if (FLYING.includes(fam.drawer)) fam = grounded[1] || fam;
+    }
+    const s = slot.s * sMul * (mode.big ? 1.14 : mode.small ? .82 : 1);
+    const fx = clampFx(slot.fx + (rng() - .5) * .014, fam, s);
+    // Asymmetric families face outward, away from the hero, so palm
+    // fronds / flag cloth never reach over the plinth.
+    let flip = rng() < .3;
+    if (fam.drawer === "palm" || fam.drawer === "flag") flip = fx < .5;
+    if (fam.drawer === "fish" || fam.drawer === "animal") flip = fx > .5;
+    return { id: i, fam, sky: zone === "sky", zone, fx, fy, s, flip };
   });
   const hero = { id: "hero", fam: familyByName[world.hero] || FAMILIES[0], ...HERO_SLOT, flip: false };
 
@@ -67,10 +117,15 @@ export function makeScene(worldIdx, sceneIdx, mode, seedOverride) {
     if (target === hero && (kind === "vanish" || kind === "appear")) kind = "recolor";
     if (target.sky && kind === "appear") kind = "recolor";
     const alts = ALT_COLORS.filter(c => c !== target.fam.c && c !== target.fam.a);
+    // "appear" extras obey the target's zone too: a fish may appear in
+    // the sea, never a flower in the water or a boat on the grass.
+    const zonePool = target.zone === "water" && waterFams.length
+      ? waterFams
+      : grounded.length ? grounded : shuffled;
     diffs.push({
       id: i, targetId: target.id, kind,
       alt: alts[Math.floor(rng() * alts.length)],
-      extraFam: grounded[(i + 5) % grounded.length] || shuffled[0],
+      extraFam: zonePool[(i + 5) % zonePool.length] || shuffled[0],
       found: false,
     });
   }
@@ -90,11 +145,12 @@ export function rightVariant(obj, diff) {
     case "recolor": return { fam: obj.fam, fx: obj.fx, fy: obj.fy, s: obj.s, flip: obj.flip, alt: diff.alt };
     case "vanish":  return null;
     case "appear":  return { fam: diff.extraFam, fx: obj.fx, fy: obj.fy, s: obj.s * .92, flip: obj.flip };
-    case "grow":    return { fam: obj.fam, fx: obj.fx, fy: obj.fy, s: obj.s * 1.42, flip: obj.flip };
+    case "grow":    return { fam: obj.fam, fx: clampFx(obj.fx, obj.fam, obj.s * 1.34), fy: obj.fy, s: obj.s * 1.34, flip: obj.flip };
     case "flip":    return { fam: obj.fam, fx: obj.fx, fy: obj.fy, s: obj.s, flip: !obj.flip };
     case "stripe":  return { fam: obj.fam, fx: obj.fx, fy: obj.fy, s: obj.s, flip: obj.flip, stripe: diff.alt };
     case "hat":     return { fam: obj.fam, fx: obj.fx, fy: obj.fy, s: obj.s, flip: obj.flip, hat: diff.alt };
-    case "shift":   return { fam: obj.fam, fx: obj.fx + .085, fy: obj.fy - .045, s: obj.s, flip: obj.flip };
+    // shift always moves inward/up so nothing slides off the panel edge
+    case "shift":   return { fam: obj.fam, fx: obj.fx + (obj.fx > .5 ? -.085 : .085), fy: obj.fy - .045, s: obj.s, flip: obj.flip };
     default:        return { fam: obj.fam, fx: obj.fx, fy: obj.fy, s: obj.s, flip: obj.flip };
   }
 }

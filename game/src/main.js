@@ -53,11 +53,12 @@ function diffPos(diff, panel, right) {
   const target = diff.targetId === "hero" ? G.scene.hero
     : G.scene.objects.find(o => o.id === diff.targetId);
   let fx = target.fx;
-  if (right && diff.kind === "shift") fx += .085;
+  if (right && diff.kind === "shift") fx += target.fx > .5 ? -.085 : .085;
   if (right && mode().mirror) fx = 1 - fx;
+  // inner picture rect, exactly where drawPanel paints the objects
   return {
-    x: panel.x + fx * panel.w,
-    y: panel.y + target.fy * panel.h - target.s * .44,
+    x: panel.x + 7 + fx * (panel.w - 14),
+    y: panel.y + 7 + target.fy * (panel.h - 14) - target.s * .44,
     r: Math.max(54, target.s * .58),
   };
 }
@@ -166,8 +167,10 @@ function drawPanel(panel, right) {
     const v = right ? rightVariant(obj, diff) : leftVariant(obj, diff);
     if (!v) continue;
     const ox = ix + v.fx * iw, oy = iy + v.fy * ih;
-    if (obj.id === "hero") drawPlinth(ctx, ox, oy, v.s);
-    drawObject(ctx, v.fam, ox, oy, v.s, { ...v, noShadow: obj.sky });
+    if (obj.id === "hero")
+      drawPlinth(ctx, ox, oy, v.s, v.fam.drawer === "boat" || v.fam.drawer === "fish");
+    drawObject(ctx, v.fam, ox, oy, v.s,
+      { ...v, noShadow: obj.sky || obj.zone === "water", hero: obj.id === "hero" });
   }
   ctx.restore();
   // lantern darkness with a light hole at the mouse
@@ -190,12 +193,12 @@ function drawPanel(panel, right) {
     if (!d.found) continue;
     const p = diffPos(d, panel, right);
     ctx.lineWidth = 7; ctx.strokeStyle = GOLD;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 46, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 42, 0, 7); ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff";
-    ctx.beginPath(); ctx.arc(p.x, p.y, 53, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 48, 0, 7); ctx.stroke();
     ctx.fillStyle = GOLD;
-    ctx.beginPath(); ctx.arc(p.x + 36, p.y - 36, 15, 0, 7); ctx.fill();
-    text("✓", p.x + 36, p.y - 35, 19, "#ffffff");
+    ctx.beginPath(); ctx.arc(p.x + 33, p.y - 33, 15, 0, 7); ctx.fill();
+    text("✓", p.x + 33, p.y - 32, 19, "#ffffff");
   }
   // hint pulse
   if (G.hintDiff && performance.now() < G.hintUntil) {
@@ -287,7 +290,8 @@ function drawMenu() {
     rr(x, y, cw, ch, 18); ctx.clip();
     drawBackdrop(ctx, w, x, y, cw, ch, mulberry32(i * 77 + 3));
     const heroFam = FAMILIES.find(f => f.name === w.hero);
-    if (heroFam) drawObject(ctx, heroFam, x + cw / 2, y + ch * .86, 92, {});
+    // hero sits fully above the name pill, never cropped by it or the card top
+    if (heroFam) drawObject(ctx, heroFam, x + cw / 2, y + ch - 46, 66, {});
     ctx.restore();
     rr(x, y, cw, ch, 18);
     ctx.lineWidth = i === G.worldIdx ? 6 : 3;
@@ -311,17 +315,28 @@ function drawWin() {
   rr(x, y, w, h, 28); ctx.fillStyle = "#fffdf5"; ctx.fill();
   ctx.restore();
   rr(x, y, w, h, 28); ctx.lineWidth = 6; ctx.strokeStyle = GOLD; ctx.stroke();
-  // postcard stamp corner
+  // confetti dots inside the card, kept clear of the text block
+  const confCols = ["#ffd60a", "#ff8fab", "#90e0ef", "#caffbf", "#ffc6ff"];
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = confCols[i % confCols.length] + "88";
+    ctx.beginPath();
+    ctx.arc(x + 24 + (i * 197) % (w - 48), y + 288 + (i * 37) % 22, 5 + (i % 3) * 2, 0, 7);
+    ctx.fill();
+  }
+  // postcard stamp corner: small hero fully inside the stamp, and the
+  // title block left-aligned beside it so nothing ever covers the text
+  const stX = x + w - 138, stY = y + 20, stW = 112, stH = 100;
   ctx.save();
-  rr(x + w - 148, y + 22, 122, 108, 10); ctx.clip();
-  drawBackdrop(ctx, G.scene.world, x + w - 148, y + 22, 122, 108, mulberry32(G.scene.seed));
-  drawObject(ctx, G.scene.hero.fam, x + w - 87, y + 118, 74, {});
+  rr(stX, stY, stW, stH, 10); ctx.clip();
+  drawBackdrop(ctx, G.scene.world, stX, stY, stW, stH, mulberry32(G.scene.seed));
+  drawObject(ctx, G.scene.hero.fam, stX + stW / 2, stY + stH - 12, 56, {});
   ctx.restore();
-  ctx.setLineDash([7, 6]); rr(x + w - 148, y + 22, 122, 108, 10);
+  ctx.setLineDash([7, 6]); rr(stX, stY, stW, stH, 10);
   ctx.lineWidth = 3; ctx.strokeStyle = RED; ctx.stroke(); ctx.setLineDash([]);
-  text("POSTCARD COLLECTED!", x + 250, y + 62, 36, INK, "center", 900);
-  text(`${G.scene.world.name} · Scene ${G.sceneIdx + 1}/18 · ${mode().name}`, x + 250, y + 104, 21, "#8a5a00");
-  text("★".repeat(G.winStars) + "☆".repeat(3 - G.winStars), x + 250, y + 162, 64, GOLD);
+  text("POSTCARD", x + 38, y + 52, 40, INK, "left", 900);
+  text("COLLECTED!", x + 38, y + 98, 40, INK, "left", 900);
+  text(`${G.scene.world.name} · Scene ${G.sceneIdx + 1}/18 · ${mode().name}`, x + 40, y + 140, 21, "#8a5a00", "left");
+  text("★".repeat(G.winStars) + "☆".repeat(3 - G.winStars), x + w / 2, y + 196, 58, GOLD);
   text(`Score ${G.score}   ·   Mistakes ${G.mistakes}   ·   Time ${Math.floor(G.elapsed)}s`, x + w/2, y + 232, 24, INK);
   text(`Postcards ${save.stamps.length}/${WORLDS.length} worlds · Best score ${save.best}`, x + w/2, y + 272, 21, "#8a5a00");
   pill(x + 70, y + 322, 210, 58, "#4361ee");
@@ -382,7 +397,7 @@ let lastT = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - lastT) / 1000);
   lastT = now;
-  if (G.screen === "play") {
+  if (G.screen === "play" && !params.get("shot")) {
     G.elapsed += dt;
     if (mode().time && G.elapsed >= mode().time) { G.screen = "fail"; sfx.miss(); }
   }
@@ -438,7 +453,7 @@ function applyShot(n) {
   } else if (n === 2) {    // Sakura Town, Timed Rush, hint ring showing
     startScene(4, 5, 1);
     G.scene.diffs.slice(0, 2).forEach(d => d.found = true);
-    G.score = 300; G.streak = 2; G.elapsed = 31; G.hintsLeft = 1;
+    G.score = 300; G.streak = 2; G.elapsed = 31.4; G.hintsLeft = 1;
     G.hintDiff = G.scene.diffs.find(d => !d.found);
     G.hintUntil = performance.now() + 60000;
     say("Timed Rush — 59s left!");
