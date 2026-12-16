@@ -9,8 +9,11 @@ import { sfx } from "./audio.js";
 const cv = document.getElementById("game");
 const ctx = cv.getContext("2d");
 const W = 1280, H = 720;
-const PANEL_L = { x: 22, y: 102, w: 602, h: 452 };
-const PANEL_R = { x: 656, y: 102, w: 602, h: 452 };
+// Panels own the screen: compact HUD above, one slim control bar
+// below (single mode row + postcards/buttons), so the two pictures
+// are as large as the frame allows.
+const PANEL_L = { x: 14, y: 84, w: 618, h: 516 };
+const PANEL_R = { x: 648, y: 84, w: 618, h: 516 };
 const INK = "#22223b", GOLD = "#ffb703", RED = "#e63946", TEAL = "#06d6a0";
 
 const params = new URLSearchParams(location.search);
@@ -53,7 +56,7 @@ function diffPos(diff, panel, right) {
   const target = diff.targetId === "hero" ? G.scene.hero
     : G.scene.objects.find(o => o.id === diff.targetId);
   let fx = target.fx;
-  if (right && diff.kind === "shift") fx += target.fx > .5 ? -.085 : .085;
+  if (right && diff.kind === "shift") fx += target.fx > .5 ? -.08 : .08;
   if (right && mode().mirror) fx = 1 - fx;
   // inner picture rect, exactly where drawPanel paints the objects
   return {
@@ -170,7 +173,7 @@ function drawPanel(panel, right) {
     if (obj.id === "hero")
       drawPlinth(ctx, ox, oy, v.s, v.fam.drawer === "boat" || v.fam.drawer === "fish");
     drawObject(ctx, v.fam, ox, oy, v.s,
-      { ...v, noShadow: obj.sky || obj.zone === "water", hero: obj.id === "hero" });
+      { ...v, noShadow: obj.sky, water: obj.zone === "water", hero: obj.id === "hero" });
   }
   ctx.restore();
   // lantern darkness with a light hole at the mouse
@@ -214,137 +217,158 @@ function drawPanel(panel, right) {
 }
 
 function drawHUD() {
-  // logo block
-  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(42, 30, 17, 0, 7); ctx.fill();
-  text("SUNLIT ATLAS", 68, 30, 34, INK, "left", 900);
-  text(`${G.scene.world.name} · Scene ${G.sceneIdx + 1}/18 · ${mode().name}`, 26, 66, 19, "#8a5a00", "left", 700);
+  // logo block (compact: the panels below get the height)
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(36, 26, 15, 0, 7); ctx.fill();
+  text("SUNLIT ATLAS", 58, 26, 31, INK, "left", 900);
+  text(`${G.scene.world.name} · Scene ${G.sceneIdx + 1}/18 · ${mode().name}`, 18, 60, 18, "#8a5a00", "left", 700);
   // giant remaining counter, centre
   const left = remaining(), total = G.scene.diffs.length;
-  pill(440, 10, 400, 82, INK);
-  pill(440, 10, 400, 82, "rgba(0,0,0,0)", GOLD);
+  pill(452, 6, 376, 70, INK);
+  pill(452, 6, 376, 70, "rgba(0,0,0,0)", GOLD);
   for (let i = 0; i < total; i++) {
     ctx.fillStyle = i < total - left ? GOLD : "rgba(255,255,255,.35)";
     ctx.beginPath();
-    ctx.arc(640 - (total - 1) * 15 + i * 30, 32, 10, 0, 7);
+    ctx.arc(640 - (total - 1) * 14 + i * 28, 26, 9, 0, 7);
     ctx.fill();
   }
-  text(left ? `${left} LEFT TO FIND` : "ALL FOUND!", 640, 68, 30, "#ffffff", "center", 900);
+  text(left ? `${left} LEFT TO FIND` : "ALL FOUND!", 640, 56, 29, "#ffffff", "center", 900);
   // right stats
   const m = mode();
   const timeTxt = m.time
     ? `⏱ ${Math.max(0, Math.ceil(m.time - G.elapsed))}s`
     : `⏱ ${Math.floor(G.elapsed / 60)}:${String(Math.floor(G.elapsed % 60)).padStart(2, "0")}`;
-  pill(872, 12, 122, 44, "#ffffff", "#ffd60a");
-  text(timeTxt, 933, 35, 22, m.time && m.time - G.elapsed < 15 ? RED : INK);
-  pill(1006, 12, 122, 44, "#ffffff", "#ffd60a");
-  text(`★ ${G.score}`, 1067, 35, 22, INK);
-  pill(1140, 12, 118, 44, "#ffffff", "#ffd60a");
-  text(`💡 ${G.hintsLeft}`, 1199, 35, 22, INK);
+  pill(852, 8, 128, 40, "#ffffff", "#ffd60a");
+  text(timeTxt, 916, 29, 21, m.time && m.time - G.elapsed < 15 ? RED : INK);
+  pill(990, 8, 128, 40, "#ffffff", "#ffd60a");
+  text(`★ ${G.score}`, 1054, 29, 21, INK);
+  pill(1128, 8, 134, 40, "#ffffff", "#ffd60a");
+  text(`💡 ${G.hintsLeft}`, 1195, 29, 21, INK);
   const hearts = m.mistakes >= 99 ? "∞" : "♥".repeat(Math.max(0, m.mistakes - G.mistakes)) + "♡".repeat(Math.min(G.mistakes, m.mistakes));
-  text(hearts, 1065, 76, 21, RED);
-  if (G.streak >= 2) text(`🔥 streak x${G.streak}`, 933, 76, 18, "#e85d04");
+  text(hearts, 1120, 65, 20, RED);
+  if (G.streak >= 2) text(`🔥 streak x${G.streak}`, 916, 65, 17, "#e85d04");
 }
 
+const MODE_SHORT = ["Classic", "Rush", "Zen", "Hard", "Mirror", "Lantern",
+  "Tiny", "Giant", "Pattern", "Daily", "Marathon", "Kids", "Expert", "Tour"];
 function drawBottom() {
-  // 14 mode chips, two rows of seven
+  // all 14 modes in ONE slim row (full name + note live in the HUD),
+  // postcards and buttons merged into a second slim row — together
+  // they take ~100px instead of ~165px, and the panels grow by it
   MODES.forEach((m, i) => {
-    const col = i % 7, row = Math.floor(i / 7);
-    const x = 22 + col * 178, y = 566 + row * 40, w = 168, h = 34;
+    const x = 14 + i * 90, y = 608, w = 84, h = 32;
     const active = i === G.modeIdx;
     pill(x, y, w, h, active ? RED : "#ffffff", active ? "#ffffff" : "#f4c95d");
-    text(m.name, x + w / 2, y + h / 2 + 1, 17, active ? "#ffffff" : INK);
+    text(MODE_SHORT[i], x + w / 2, y + h / 2 + 1, 14, active ? "#ffffff" : INK);
     region(x, y, w, h, () => { sfx.click(); startScene(G.worldIdx, G.sceneIdx, i); });
   });
-  // stamps row + buttons
-  text("POSTCARDS", 24, 672, 16, "#8a5a00", "left", 900);
+  text("POSTCARDS", 16, 668, 15, "#8a5a00", "left", 900);
   WORLDS.forEach((w, i) => {
-    const x = 152 + i * 32, y = 672;
+    const x = 132 + i * 29, y = 668;
     const got = save.stamps.includes(i);
-    ctx.fillStyle = got ? GOLD : "rgba(255,255,255,.75)";
-    ctx.beginPath(); ctx.arc(x, y, 14, 0, 7); ctx.fill();
+    ctx.fillStyle = got ? GOLD : "rgba(255,255,255,.8)";
+    ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = i === G.worldIdx ? RED : "#e0aa3e"; ctx.stroke();
-    text(got ? "★" : String(i + 1), x, y + 1, got ? 16 : 12, got ? "#ffffff" : "#a67c00");
+    text(got ? "★" : String(i + 1), x, y + 1, got ? 15 : 11, got ? "#ffffff" : "#a67c00");
   });
   const btn = (x, label, fill, fn) => {
-    pill(x, 650, 128, 46, fill);
-    text(label, x + 64, 674, 19, "#ffffff");
-    region(x, 650, 128, 46, fn);
+    pill(x, 648, 118, 42, fill);
+    text(label, x + 59, 670, 18, "#ffffff");
+    region(x, 648, 118, 42, fn);
   };
-  btn(772, "💡 HINT", "#8338ec", useHint);
-  btn(912, "ATLAS", "#4361ee", () => { G.screen = "menu"; });
-  btn(1052, "NEXT ▶", TEAL, nextScene);
+  btn(664, "💡 HINT", "#8338ec", useHint);
+  btn(792, "ATLAS", "#4361ee", () => { G.screen = "menu"; });
+  btn(920, "NEXT ▶", TEAL, nextScene);
   if (performance.now() < G.msgUntil)
-    text(G.message, 640, 708, 16, "#8a5a00");
+    text(G.message, 1152, 668, G.message.length > 24 ? 12.5 : 15, "#8a5a00");
 }
 
 function drawMenu() {
   drawBackground();
-  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(414, 52, 24, 0, 7); ctx.fill();
-  text("SUNLIT ATLAS", 660, 52, 52, INK, "center", 900);
+  ctx.fillStyle = GOLD; ctx.beginPath(); ctx.arc(414, 38, 21, 0, 7); ctx.fill();
+  text("SUNLIT ATLAS", 660, 38, 46, INK, "center", 900);
   text(`${WORLDS.length} worlds · ${TOTAL_SCENES} scenes · ${FAMILIES.length} object families · ${MODES.length} modes — pick a postcard!`,
-    640, 98, 22, "#8a5a00");
+    640, 74, 21, "#8a5a00");
   WORLDS.forEach((w, i) => {
     const col = i % 6, row = Math.floor(i / 6);
-    const x = 34 + col * 206, y = 128 + row * 148, cw = 192, ch = 134;
+    const x = 26 + col * 207, y = 90 + row * 168, cw = 195, ch = 156;
     ctx.save();
     rr(x, y, cw, ch, 18); ctx.clip();
     drawBackdrop(ctx, w, x, y, cw, ch, mulberry32(i * 77 + 3));
     const heroFam = FAMILIES.find(f => f.name === w.hero);
-    // hero sits fully above the name pill, never cropped by it or the card top
-    if (heroFam) drawObject(ctx, heroFam, x + cw / 2, y + ch - 46, 66, {});
+    // rich mini-scene: big hero on its plinth flanked by two companion
+    // objects from the world's own pool (grounded ones stand on the
+    // ground, flying ones take the sky corners, fish/boats the sea)
+    const pool = FAMILIES.filter(f => w.pool.includes(f.drawer) && f.name !== w.hero);
+    const groundPool = pool.filter(f => !["kite", "balloon", "cloud", "star", "lantern", "fish", "boat"].includes(f.drawer)
+      && !["Seagull", "Parrot", "Bluebird"].includes(f.name));
+    const skyPool = pool.filter(f => ["kite", "balloon", "cloud", "star"].includes(f.drawer)
+      || ["Seagull", "Parrot", "Bluebird"].includes(f.name));
+    const seaPool = pool.filter(f => f.drawer === "fish" || f.drawer === "boat");
+    const baseY = y + ch - 34;
+    const leftFam = groundPool[i % Math.max(1, groundPool.length)];
+    const rightFam = groundPool[(i + 3) % Math.max(1, groundPool.length)];
+    const seaSide = (seaPool.length && w.back === "waves") ? (i % 2 ? "left" : "right") : null;
+    if (leftFam && leftFam !== rightFam && seaSide !== "left") drawObject(ctx, leftFam, x + 34, baseY, 52, {});
+    if (rightFam && seaSide !== "right") drawObject(ctx, rightFam, x + cw - 34, baseY, 52, {});
+    if (seaPool.length && w.back === "waves")
+      drawObject(ctx, seaPool[i % seaPool.length], x + (i % 2 ? 40 : cw - 40), y + ch * .63, 44, { water: true });
+    else if (skyPool.length)
+      drawObject(ctx, skyPool[i % skyPool.length], x + (i % 2 ? 42 : cw - 42), y + 60, 44, { noShadow: true });
+    // hero large and fully inside the card, base above the name pill
+    if (heroFam) {
+      drawPlinth(ctx, x + cw / 2, baseY, 92, heroFam.drawer === "boat");
+      drawObject(ctx, heroFam, x + cw / 2, baseY, 92, { hero: true });
+    }
     ctx.restore();
     rr(x, y, cw, ch, 18);
     ctx.lineWidth = i === G.worldIdx ? 6 : 3;
     ctx.strokeStyle = i === G.worldIdx ? RED : "#ffffff"; ctx.stroke();
-    pill(x + 8, y + ch - 36, cw - 16, 28, "rgba(34,34,59,.85)");
-    text(`${save.stamps.includes(i) ? "★ " : ""}${w.name}`, x + cw / 2, y + ch - 21, 16, "#ffffff");
+    pill(x + 8, y + ch - 30, cw - 16, 24, "rgba(34,34,59,.88)");
+    text(`${save.stamps.includes(i) ? "★ " : ""}${w.name}`, x + cw / 2, y + ch - 17, 15, "#ffffff");
     region(x, y, cw, ch, () => { sfx.click(); startScene(i, 0); });
   });
   text("Click a world · H hint · N next scene · arrows + Enter to play by keyboard · Q/W change mode",
-    640, 596, 19, "#8a5a00");
-  pill(540, 622, 200, 52, TEAL);
-  text("▶ KEEP PLAYING", 640, 649, 20, "#ffffff");
-  region(540, 622, 200, 52, () => { G.screen = "play"; });
+    640, 612, 18, "#8a5a00");
+  pill(540, 634, 200, 50, TEAL);
+  text("▶ KEEP PLAYING", 640, 660, 20, "#ffffff");
+  region(540, 634, 200, 50, () => { G.screen = "play"; });
 }
 
 function drawWin() {
-  ctx.fillStyle = "rgba(255,243,214,.38)"; ctx.fillRect(0, 0, W, H);
-  const x = 340, y = 120, w = 600, h = 430;
+  // Side postcard card: the finished pair of pictures stays fully
+  // visible (scaled, every golden ring intact) on the left, and the
+  // celebration lives in its own column on the right — nothing is
+  // covered, cropped, or hidden behind a modal.
+  const x = 986, y = 84, w = 280, h = 516;
   ctx.save();
-  ctx.shadowColor = "rgba(120,72,0,.4)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10;
-  rr(x, y, w, h, 28); ctx.fillStyle = "#fffdf5"; ctx.fill();
+  ctx.shadowColor = "rgba(120,72,0,.4)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
+  rr(x, y, w, h, 26); ctx.fillStyle = "#fffdf5"; ctx.fill();
   ctx.restore();
-  rr(x, y, w, h, 28); ctx.lineWidth = 6; ctx.strokeStyle = GOLD; ctx.stroke();
-  // confetti dots inside the card, kept clear of the text block
-  const confCols = ["#ffd60a", "#ff8fab", "#90e0ef", "#caffbf", "#ffc6ff"];
-  for (let i = 0; i < 26; i++) {
-    ctx.fillStyle = confCols[i % confCols.length] + "88";
-    ctx.beginPath();
-    ctx.arc(x + 24 + (i * 197) % (w - 48), y + 288 + (i * 37) % 22, 5 + (i % 3) * 2, 0, 7);
-    ctx.fill();
-  }
-  // postcard stamp corner: small hero fully inside the stamp, and the
-  // title block left-aligned beside it so nothing ever covers the text
-  const stX = x + w - 138, stY = y + 20, stW = 112, stH = 100;
+  rr(x, y, w, h, 26); ctx.lineWidth = 6; ctx.strokeStyle = GOLD; ctx.stroke();
+  // big postcard stamp: hero fit-contain, whole balloon/landmark
+  // inside the stamp with sky and ground around it
+  const stX = x + 18, stY = y + 16, stW = w - 36, stH = 188;
   ctx.save();
-  rr(stX, stY, stW, stH, 10); ctx.clip();
+  rr(stX, stY, stW, stH, 14); ctx.clip();
   drawBackdrop(ctx, G.scene.world, stX, stY, stW, stH, mulberry32(G.scene.seed));
-  drawObject(ctx, G.scene.hero.fam, stX + stW / 2, stY + stH - 12, 56, {});
+  drawPlinth(ctx, stX + stW / 2, stY + stH - 20, 118, G.scene.hero.fam.drawer === "boat");
+  drawObject(ctx, G.scene.hero.fam, stX + stW / 2, stY + stH - 20, 118, { hero: true });
   ctx.restore();
-  ctx.setLineDash([7, 6]); rr(stX, stY, stW, stH, 10);
-  ctx.lineWidth = 3; ctx.strokeStyle = RED; ctx.stroke(); ctx.setLineDash([]);
-  text("POSTCARD", x + 38, y + 52, 40, INK, "left", 900);
-  text("COLLECTED!", x + 38, y + 98, 40, INK, "left", 900);
-  text(`${G.scene.world.name} · Scene ${G.sceneIdx + 1}/18 · ${mode().name}`, x + 40, y + 140, 21, "#8a5a00", "left");
-  text("★".repeat(G.winStars) + "☆".repeat(3 - G.winStars), x + w / 2, y + 196, 58, GOLD);
-  text(`Score ${G.score}   ·   Mistakes ${G.mistakes}   ·   Time ${Math.floor(G.elapsed)}s`, x + w/2, y + 232, 24, INK);
-  text(`Postcards ${save.stamps.length}/${WORLDS.length} worlds · Best score ${save.best}`, x + w/2, y + 272, 21, "#8a5a00");
-  pill(x + 70, y + 322, 210, 58, "#4361ee");
-  text("ATLAS", x + 175, y + 352, 22, "#ffffff");
-  region(x + 70, y + 322, 210, 58, () => { G.screen = "menu"; });
-  pill(x + 320, y + 322, 210, 58, TEAL);
-  text("NEXT ▶", x + 425, y + 352, 24, "#ffffff");
-  region(x + 320, y + 322, 210, 58, nextScene);
+  ctx.setLineDash([8, 6]); rr(stX, stY, stW, stH, 14);
+  ctx.lineWidth = 3.5; ctx.strokeStyle = RED; ctx.stroke(); ctx.setLineDash([]);
+  text("POSTCARD", x + w / 2, y + 228, 33, INK, "center", 900);
+  text("COLLECTED!", x + w / 2, y + 262, 33, INK, "center", 900);
+  text(`${G.scene.world.name} · Scene ${G.sceneIdx + 1}/18`, x + w / 2, y + 290, 17, "#8a5a00");
+  text(mode().name, x + w / 2, y + 312, 15, "#8a5a00");
+  text("★".repeat(G.winStars) + "☆".repeat(3 - G.winStars), x + w / 2, y + 342, 42, GOLD);
+  text(`Score ${G.score} · Mistakes ${G.mistakes} · ${Math.floor(G.elapsed)}s`, x + w / 2, y + 372, 18, INK);
+  text(`Postcards ${save.stamps.length}/${WORLDS.length} worlds · Best ${save.best}`, x + w / 2, y + 396, 16, "#8a5a00");
+  pill(x + 24, y + h - 108, w - 48, 46, "#4361ee");
+  text("ATLAS", x + w / 2, y + h - 84, 21, "#ffffff");
+  region(x + 24, y + h - 108, w - 48, 46, () => { G.screen = "menu"; });
+  pill(x + 24, y + h - 54, w - 48, 46, TEAL);
+  text("NEXT ▶", x + w / 2, y + h - 30, 23, "#ffffff");
+  region(x + 24, y + h - 54, w - 48, 46, nextScene);
 }
 
 function drawFail() {
@@ -366,13 +390,44 @@ function drawFail() {
 function draw() {
   G.regions = [];
   drawBackground();
+  if (G.screen === "win") {
+    // whole playfield scaled into the left ~970px, postcard card in
+    // the right column: both finished pictures + all rings visible
+    ctx.save();
+    ctx.translate(6, 66);
+    ctx.scale(.755, .755);
+    drawPanel(PANEL_L, false);
+    drawPanel(PANEL_R, true);
+    ctx.fillStyle = RED;
+    ctx.beginPath(); ctx.arc(640, 342, 30, 0, 7); ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+    text("VS", 640, 344, 22, "#ffffff", "center", 900);
+    drawHUD();
+    drawBottom();
+    ctx.restore();
+    G.regions = []; // scaled controls are display-only in win state
+    text("ALL FOUND — every difference ringed!", 486, 36, 30, INK, "center", 900);
+    // collection banner under the scaled playfield: no dead space
+    pill(14, 626, 958, 66, INK);
+    pill(14, 626, 958, 66, "rgba(0,0,0,0)", GOLD);
+    WORLDS.forEach((w, i) => {
+      const cx = 52 + i * 40, got = save.stamps.includes(i);
+      ctx.fillStyle = got ? GOLD : "rgba(255,255,255,.28)";
+      ctx.beginPath(); ctx.arc(cx, 659, 16, 0, 7); ctx.fill();
+      text(got ? "★" : String(i + 1), cx, 660, got ? 17 : 12, got ? "#ffffff" : "rgba(255,255,255,.75)");
+    });
+    text(`${save.stamps.length}/${WORLDS.length}`, 800, 659, 26, "#ffffff", "center", 900);
+    text("postcards", 878, 659, 18, GOLD, "left", 800);
+    drawWin();
+    return;
+  }
   drawPanel(PANEL_L, false);
   drawPanel(PANEL_R, true);
   // versus badge between panels
   ctx.fillStyle = RED;
-  ctx.beginPath(); ctx.arc(640, 328, 30, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(640, 342, 29, 0, 7); ctx.fill();
   ctx.lineWidth = 4; ctx.strokeStyle = "#ffffff"; ctx.stroke();
-  text("VS", 640, 330, 22, "#ffffff", "center", 900);
+  text("VS", 640, 344, 21, "#ffffff", "center", 900);
   drawHUD();
   drawBottom();
   if (G.missMark && performance.now() < G.missMark.until) {
@@ -389,7 +444,6 @@ function draw() {
     ctx.beginPath(); ctx.arc(G.kb.x, G.kb.y, 4, 0, 7); ctx.fillStyle = "#4361ee"; ctx.fill();
   }
   if (G.screen === "menu") drawMenu();
-  if (G.screen === "win") drawWin();
   if (G.screen === "fail") drawFail();
 }
 
@@ -434,7 +488,7 @@ window.addEventListener("keydown", e => {
     if (k === "arrowup") G.kb.y -= step;
     if (k === "arrowdown") G.kb.y += step;
     G.kb.x = Math.max(20, Math.min(W - 20, G.kb.x));
-    G.kb.y = Math.max(100, Math.min(560, G.kb.y));
+    G.kb.y = Math.max(92, Math.min(596, G.kb.y));
     e.preventDefault();
   } else if (k === "enter" || k === " ") {
     if (G.screen === "win" || G.screen === "fail") nextScene();

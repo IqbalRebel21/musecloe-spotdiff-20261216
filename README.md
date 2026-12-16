@@ -5,9 +5,14 @@
 [![make.fun reward](https://make.fun/badge/best-spot-the-difference-game-20261216-0400/IqbalRebel21/musecloe-spotdiff-20261216/reward.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261216-0400)
 
 A bright, postcard-collecting spot-the-difference atlas. Two big sunny
-pictures sit side by side — **ORIGINAL** vs **CHANGED** — with thick golden
-rings marking every difference you find and a giant counter of how many
-remain. Clear a scene to collect its world's postcard stamp.
+pictures fill the screen side by side — **ORIGINAL** vs **CHANGED** — with
+thick golden rings marking every difference you find and a giant counter
+of how many remain. Every object sits in its proper zone (fish and boats
+in the sea, lanterns on their cords, owls on perches, everything else
+standing on the ground with its shadow), and differences are always
+visible: no flipping symmetric objects, no floating shifts, pinstripes
+that keep the object's identity. Clear a scene and the finished pair
+stays on screen beside its collected postcard.
 
 ## What's inside (all counts computed from the data tables)
 
@@ -15,9 +20,12 @@ remain. Clear a scene to collect its world's postcard stamp.
   Cloud Kingdom and 13 more, each with its own palette, layered backdrop
   (waves, peaks, skyline, forest, dunes, arches, clouds) and a hero landmark
   standing on a golden plinth
-- **324 procedural scenes** (18 worlds × 18 seeded layouts)
+- **324 procedural scenes** (18 worlds × 18 seeded layouts, identical in
+  every browser) with layered far/mid/foreground backdrops, textured
+  ground, winding paths and sun-glitter seas
 - **121 object families** — trees, boats, balloons, animals, lanterns,
-  castles… drawn by parametric canvas art, big and readable
+  castles… drawn by parametric canvas art with volume shading, firm
+  outlines and contact shadows, big and readable at thumbnail size
 - **14 modes** — Classic, Timed Rush, Zen, Hardcore, Mirror (right picture
   flipped), Lantern (search by lamplight), Tiny Hunt, Giant, Patterns,
   Daily Seed, Marathon, Kids Big, Expert 12, Postcard Tour
